@@ -22,7 +22,7 @@ The level `hub` means the dami hub, not the hub shape of a chart.
 Levels degrade per move, not as a whole.
 
 - **Hub not registered.** Hub MCP tools are visible only if the client registered the server. If your tool list lacks them, you aren't at hub, whatever another agent on this machine can do.
-- **Other kinds.** At hub, `team_roster` lists the CLIs that can start. Elsewhere, check PATH for `claude`, `codex`, `opencode`, `vibe`.
+- **Other kinds.** At hub, `team_roster` lists the CLIs that can start. Elsewhere, check PATH for `claude`, `codex`, `opencode`, `vibe`, `agy`.
 
 ## Team moves
 
@@ -55,6 +55,7 @@ Before a dispatch, check the card's tools against its row: web (WebFetch, WebSea
 | hub codex | none: the read-only sandbox has no network [assumed] | no in read mode | yes | write mode only | none |
 | hub opencode | [untested] | [untested] | write mode only [assumed] | write mode only | [untested] |
 | hub vibe | `web_fetch`, `web_search` in both modes | write mode only, through bash | write mode only | write mode only [observed] | write mode: hub tools (`board`, `lease`, `skills`) once `damistack link` registered the hub in Vibe [observed]. Read mode: none, since its tool allowlist can't name MCP tools [observed]. No Claude tools |
+| hub agy | search only, no page fetch: it goes through `curl`, which is denied [observed] | no | allowlist only: look-only commands in read mode, plus git and common build and test tools in write mode. An unlisted command ends the run as `failed` [observed] | write mode only, no push [observed] | write mode: hub tools. Read mode: none |
 | host subagent (Agent tool) | only what the lead's settings allow; agent frontmatter doesn't grant it [reported] | same | same | same | ToolSearch first |
 | Herdr or host claude session | the session's own settings [assumed] | same | same | yes | ToolSearch first |
 
@@ -76,6 +77,8 @@ Never let a helper inherit the lead's model. At host on Claude Code, start the r
 Cap effort at xhigh, and raise it one step only with a stated reason.
 
 Vibe runs default to DeepSeek V4.1 Flash (`deepseek-v4-1-flash-1017`, Mistral-hosted, 1M context). `DAMI_VIBE_MODEL` or `model` picks another Vibe alias, and `effort` becomes `--thinking` (none, low, high, max). Its runs reported $0.00 in Vibe's export, since the Vibe plan covers Mistral-hosted models [observed]. Once `damistack link` has registered the hub in Vibe, a vibe write worker joins the hub as `vibe-<run id>` (parallel runs in one folder each under their own name), gets the worker card, and can take its own leases and read skills with the `skills` tool [observed]. Its packet still carries the card, file paths, the test command and "commit on your branch". Hub vibe runs turn off Vibe's commit signature (`VIBE_INCLUDE_COMMIT_SIGNATURE=false`).
+
+Agy runs (Google's Antigravity CLI) default to Gemini Helium. `DAMI_AGY_MODEL` or `model` picks another from `agy models`, Claude included; pass the name without its `-low` or `-high` suffix and set `effort`. No worker eval has run on it [untested], so use it when vibe is missing or failed, when the user names agy or Gemini, or for a second opinion from another model family. `agy usage` shows the quota left.
 
 Why mechanical cards and chores go to vibe first: the worker-model eval re-ran on 2026-12-07 with `CONFIGS=vibe` (`evals/results/2026-12-07-worker-model-vibe.md`). DeepSeek V4.1 Flash passed 18/18, the same as Sonnet and Opus, at a median 36 s against Sonnet's 37 s, and $0.00 against Sonnet's $0.21 per card [observed]. Open cards stay on Opus.
 

@@ -115,7 +115,7 @@ The hand-off.
 dami: packet
 id: p-20261107-1432-auth-slice
 from: claude (lead) @ hub
-to: any | codex | claude | opencode | vibe | next-session | <person>
+to: any | codex | claude | opencode | vibe | agy | next-session | <person>
 role: worker | scout | checker | lead
 repo: 3f9a1c2
 base: <branch>@<sha>   # verified: the tip the worker's tree starts from

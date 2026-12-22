@@ -4,11 +4,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const KINDS = ['claude', 'codex', 'opencode', 'vibe'];
+const KINDS = ['claude', 'codex', 'opencode', 'vibe', 'agy'];
 
 // Mistral Vibe runs the stack's cheap sub-agents on DeepSeek V4.1 Flash, hosted by Mistral
 // and listed in Vibe's model catalog. DAMI_VIBE_MODEL or run.model picks another alias.
 const VIBE_MODEL = 'deepseek-v4-1-flash-1017';
+
+// agy is Google's Antigravity CLI: Gemini models, plus Claude on the same plan (`agy models`).
+// DAMI_AGY_MODEL or run.model picks another. A bare name such as gemini-helium takes
+// --effort; a suffixed one such as gemini-helium-high rejects a different effort [observed].
+const AGY_MODEL = 'gemini-helium';
 
 function which(name) {
   const override = process.env[`DAMI_CLI_${name.toUpperCase()}`];
@@ -31,6 +36,7 @@ function modelArgs(run) {
   if (run.kind === 'claude') return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
   if (run.kind === 'codex') return [...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : [])];
   if (run.kind === 'vibe') return ['--model', model || process.env.DAMI_VIBE_MODEL || VIBE_MODEL, ...(effort ? ['--thinking', effort] : [])];
+  if (run.kind === 'agy') return ['--model', model || process.env.DAMI_AGY_MODEL || AGY_MODEL, ...(effort ? ['--effort', effort] : [])];
   return model ? ['--model', model] : [];
 }
 
@@ -93,6 +99,38 @@ function vibeArgs(run, write) {
   return ['-p', '--output', 'text', '--trust', '--workdir', run.cwd, ...tools, ...modelArgs(run)];
 }
 
+// agy reads a piped prompt when -p is left out; -p would take the next flag as its prompt
+// [observed]. --mode plan still writes files headless [observed], so rules passed with
+// --settings, for this run only, hold a run to its mode. A denied tool is refused and the
+// run goes on; a tool with no rule ends the run with no reply and exit 0 [observed]. So
+// common commands a read run must not use are denied by name, not just left out.
+// A read run can still write through `git diff --output=` [observed], as claude's can.
+const agyCommands = (...names) => names.map((n) => `command(${n})`);
+const AGY_LOOK = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'cut', 'pwd', 'echo',
+  'git log', 'git diff', 'git status', 'git show', 'git ls-files', 'git blame'];
+const AGY_READ = {
+  allow: ['read_file(*)', 'read_url(*)', ...agyCommands(...AGY_LOOK)],
+  deny: ['write_file(*)', 'mcp(*)', ...agyCommands('find', 'sed', 'awk', 'rm', 'mv', 'cp', 'touch', 'mkdir', 'tee', 'chmod',
+    'node', 'npm', 'npx', 'python3', 'bash', 'sh', 'curl', 'git add', 'git commit', 'git checkout', 'git push')],
+};
+// Edits inside the workspace need no rule; elsewhere they have none, so they are refused.
+const AGY_WRITE = {
+  allow: ['read_file(*)', 'read_url(*)', 'mcp(dami/*)', ...agyCommands(...AGY_LOOK, 'find', 'rg', 'sed', 'awk', 'sort', 'uniq', 'tr',
+    'diff', 'stat', 'which', 'printf', 'test', 'true', 'cd', 'mkdir', 'touch', 'cp', 'mv', 'timeout', 'git', 'node', 'npm', 'npx',
+    'pnpm', 'yarn', 'bun', 'tsc', 'cargo', 'go', 'python3', 'pytest', 'make')],
+  deny: agyCommands('git push', 'rm', 'sudo', 'chmod', 'curl', 'gh'),
+};
+
+function agyReply(out) {
+  let result;
+  try { result = JSON.parse(out); } catch { return { error: `agy gave no JSON result: ${out.trim().slice(-500)}` }; }
+  const reply = result.response || '';
+  if (result.status && result.status !== 'SUCCESS') return { reply, error: `agy ended ${result.status}: ${result.error || 'no detail'}` };
+  if (reply.trim()) return { reply };
+  const denied = (result.denied_actions || []).map((d) => d.action).join(', ');
+  return { reply, error: denied ? `agy stopped with no reply: it tried a tool with no allow rule (${denied}). Rules: AGY_READ and AGY_WRITE in mcp/agents.js.` : 'agy gave an empty reply.' };
+}
+
 function command(run, outFile) {
   const write = run.mode === 'write';
   if (run.kind === 'claude') {
@@ -105,6 +143,10 @@ function command(run, outFile) {
     };
   }
   if (run.kind === 'vibe') return { args: vibeArgs(run, write), env: VIBE_ENV };
+  if (run.kind === 'agy') {
+    const settings = JSON.stringify({ permissions: write ? AGY_WRITE : AGY_READ });
+    return { args: ['--output-format', 'json', '--settings', settings, ...modelArgs(run)], parse: agyReply };
+  }
   return { args: ['run', ...(write ? ['--auto'] : []), ...modelArgs(run)] };
 }
 
@@ -119,4 +161,4 @@ const sharedCaches = () => ({
 });
 const threadLimits = (env) => ({ ...THREAD_LIMITS, ...sharedCaches(), ...env });
 
-module.exports = { KINDS, VIBE_MODEL, command, threadLimits, which };
+module.exports = { AGY_MODEL, KINDS, VIBE_MODEL, command, threadLimits, which };

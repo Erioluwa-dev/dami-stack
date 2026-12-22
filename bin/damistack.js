@@ -177,7 +177,7 @@ function status() {
   }
 
   // These decide which agent kinds a run can start.
-  [['Codex', 'codex'], ['OpenCode', 'opencode'], ['Vibe', 'vibe']].forEach(([label, name]) => {
+  [['Codex', 'codex'], ['OpenCode', 'opencode'], ['Vibe', 'vibe'], ['Antigravity', 'agy']].forEach(([label, name]) => {
     if (which(name)) ok(label, 'installed');
     else warn(label, 'not installed');
   });
@@ -261,8 +261,26 @@ function registerVibe() {
   return ['Vibe', true, block ? 're-registered' : 'registered'];
 }
 
+// agy keeps MCP servers in ~/.gemini/config/mcp_config.json, reads ~/.agents/skills itself,
+// and hands its env to the servers it starts, so a run is named without DAMI_KIND [observed].
+function registerAgy() {
+  if (!which('agy')) return ['Antigravity', null, 'not installed'];
+  const file = path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
+  let servers = {};
+  if (fs.existsSync(file)) {
+    try { servers = JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers || {}; } catch {
+      return ['Antigravity', false, 'mcp_config.json is not plain JSON, add the entry from `damistack mcp` by hand'];
+    }
+  }
+  if (servers.dami) return ['Antigravity', true, 'already registered'];
+  const { command, args } = hubEntry();
+  const added = run('agy', ['mcp', 'add', 'dami', command, ...args], { encoding: 'utf8' });
+  if (added.status !== 0) return ['Antigravity', false, `failed: ${added.stderr}`.trim()];
+  return ['Antigravity', true, 'registered'];
+}
+
 function registerHub() {
-  [registerCodex(), registerOpenCode(), registerVibe()].forEach(([label, state, detail]) => {
+  [registerCodex(), registerOpenCode(), registerVibe(), registerAgy()].forEach(([label, state, detail]) => {
     if (state === true) ok(label, detail);
     else if (state === false) fail(label, detail);
     else warn(label, detail);
@@ -475,9 +493,9 @@ function help() {
   console.log(`  ${bold('Usage')}
     damistack              Open dami stack in this folder
     damistack <folder>     Open dami stack in that folder
-    damistack status       Check Claude Code, Herdr, Codex and OpenCode
+    damistack status       Check Claude Code, Herdr, Codex, OpenCode, Vibe and Antigravity
     damistack team         See this repo's agents, runs, board and claimed files
-    damistack link         Share the skills and hub with Codex and OpenCode
+    damistack link         Share the skills and hub with Codex, OpenCode, Vibe and Antigravity
     damistack wait [ids] [--any|--all] [--timeout S] [--hub DIR]
                            Block until hub runs finish, one line each. Default: all running runs, 240 s.
                            --hub is the hub folder from team_ask's Wake line

@@ -121,6 +121,61 @@ test('vibe runs default to DeepSeek V4.1 Flash, approve all in write mode and on
   }
 });
 
+test('agy runs take the prompt on stdin, and per-run rules hold them to their mode', () => {
+  const { AGY_MODEL, command } = require('../mcp/agents');
+  const after = (args, flag) => args[args.indexOf(flag) + 1];
+  const saved = process.env.DAMI_AGY_MODEL;
+  try {
+    delete process.env.DAMI_AGY_MODEL;
+    const read = command({ kind: 'agy', mode: 'read', cwd: '/w', effort: 'high' }).args;
+    // -p takes a value, so with the prompt on stdin it must be left out.
+    assert.ok(!read.some((a) => /^(-p|--print|--prompt|--dangerously-skip-permissions)$/.test(a)));
+    assert.strictEqual(after(read, '--model'), AGY_MODEL);
+    assert.strictEqual(after(read, '--effort'), 'high');
+    const readRules = JSON.parse(after(read, '--settings')).permissions;
+    assert.ok(readRules.deny.includes('write_file(*)') && readRules.deny.includes('command(git commit)'));
+    assert.ok(!readRules.allow.includes('command(node)') && !readRules.allow.includes('command(git)'));
+    const writeRules = JSON.parse(after(command({ kind: 'agy', mode: 'write', cwd: '/w' }).args, '--settings')).permissions;
+    assert.ok(writeRules.allow.includes('command(git)') && writeRules.deny.includes('command(git push)'));
+    assert.ok(!writeRules.allow.includes('command(*)'));
+    process.env.DAMI_AGY_MODEL = 'gemini-4-neon';
+    assert.strictEqual(after(command({ kind: 'agy', mode: 'read' }).args, '--model'), 'gemini-4-neon');
+    assert.strictEqual(after(command({ kind: 'agy', mode: 'read', model: 'claude-sonnet-5-5' }).args, '--model'), 'claude-sonnet-5-5');
+  } finally {
+    if (saved === undefined) delete process.env.DAMI_AGY_MODEL; else process.env.DAMI_AGY_MODEL = saved;
+  }
+});
+
+test('an agy run that a denied tool ended with exit 0 is failed, not done', async () => {
+  const cli = (name, result) => {
+    const js = path.join(tmp, `${name}.js`);
+    fs.writeFileSync(js, `process.stdin.resume().on('end', () => console.log(${JSON.stringify(JSON.stringify(result))}));`);
+    if (process.platform === 'win32') { fs.writeFileSync(path.join(tmp, `${name}.cmd`), `@node "${js}" %*\r\n`); return path.join(tmp, `${name}.cmd`); }
+    fs.writeFileSync(path.join(tmp, name), `#!/bin/sh\nexec node "${js}"\n`, { mode: 0o755 });
+    return path.join(tmp, name);
+  };
+  const finished = async (bin) => {
+    const a = connect('antigravity-client', tmp, { DAMI_CLI_AGY: bin });
+    await a.ready;
+    assert.ok((await a.call('team_roster')).agents.some((x) => x.kind === 'agy'));
+    const { id } = await a.call('team_ask', { to: 'agy', message: 'hi' });
+    let run;
+    for (let i = 0; i < 50; i += 1) {
+      run = await a.call('team_run', { id });
+      if (run.status !== 'running') break;
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+    a.close();
+    return run;
+  };
+  const good = await finished(cli('agy-good', { status: 'SUCCESS', response: 'papaya\n' }));
+  assert.strictEqual(good.status, 'done');
+  assert.strictEqual(good.reply, 'papaya');
+  const denied = await finished(cli('agy-denied', { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command' }] }));
+  assert.strictEqual(denied.status, 'failed');
+  assert.match(denied.error, /no allow rule \(command\)/);
+});
+
 test('claude write runs allow git and tests up front, and bypass prompts only isolated under autopilot', () => {
   const { command } = require('../mcp/agents');
   const saved = { auto: process.env.DAMI_AUTOPILOT, mode: process.env.DAMI_CLAUDE_PERMISSION_MODE, home: process.env.HOME };

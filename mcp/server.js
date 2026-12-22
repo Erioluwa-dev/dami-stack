@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { STACK, definitions, format, handlers } = require('./tools');
+const { KINDS } = require('./agents');
 const { hubDir, withState } = require('./store');
 
 const VERSION = require('../package.json').version;
@@ -18,9 +19,10 @@ const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0
 // Vibe names itself "mcp" and starts MCP servers without its own env [observed], so
 // `damistack link` registers the hub in Vibe with a static DAMI_KIND=vibe.
 function kindOf(clientName) {
-  if (['claude', 'codex', 'opencode', 'vibe'].includes(process.env.DAMI_KIND)) return process.env.DAMI_KIND;
+  if (KINDS.includes(process.env.DAMI_KIND)) return process.env.DAMI_KIND;
   const name = (clientName || '').toLowerCase();
-  return ['claude', 'codex', 'opencode', 'vibe'].find((k) => name.includes(k)) || 'agent';
+  if (name.includes('antigravity')) return 'agy'; // agy calls itself "antigravity-client" [observed].
+  return KINDS.find((k) => name.includes(k)) || 'agent';
 }
 
 // Vibe drops its env when it starts the hub, but its own process still holds the run's

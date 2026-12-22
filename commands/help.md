@@ -37,4 +37,4 @@ With a situation, print only the matching route and command from the guide, in t
 - Hard bug: root-cause-hunt > finish-line
 - Work moving on: baton-pass
 
-**Other agents:** the dami hub's `team_ask` asks Claude Code, Codex, OpenCode or Mistral Vibe and returns the reply. Vibe runs DeepSeek V4.1 Flash, the stack's cheap sub-agent for mechanical cards, scouting and chores. `damistack team` shows who is working.
+**Other agents:** the dami hub's `team_ask` asks Claude Code, Codex, OpenCode, Mistral Vibe or Antigravity (`agy`, Gemini models) and returns the reply. Vibe runs DeepSeek V4.1 Flash, the stack's cheap sub-agent for mechanical cards, scouting and chores. `damistack team` shows who is working.

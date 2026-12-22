@@ -65,14 +65,14 @@ function probe(host) {
   const r = runScript(host, [
     KIND_PATHS,
     'printf "user=%s\\nhost=%s\\n" "$(whoami)" "$(hostname)"',
-    'for k in claude codex opencode vibe git tmux; do printf "%s=%s\\n" "$k" "$(command -v $k)"; done',
+    'for k in claude codex opencode vibe agy git tmux; do printf "%s=%s\\n" "$k" "$(command -v $k)"; done',
   ].join('\n'), 30000);
   if (r.status !== 0) throw new Error(`ssh ${host.ssh} failed: ${(r.stderr || r.stdout).trim().slice(-400)}`);
   const facts = Object.fromEntries(r.stdout.trim().split('\n').map((line) => line.split(/=(.*)/s).slice(0, 2)));
   return {
     user: facts.user,
     hostname: facts.host,
-    kinds: ['claude', 'codex', 'opencode', 'vibe'].filter((k) => facts[k]),
+    kinds: ['claude', 'codex', 'opencode', 'vibe', 'agy'].filter((k) => facts[k]),
     git: Boolean(facts.git),
     tmux: Boolean(facts.tmux),
   };

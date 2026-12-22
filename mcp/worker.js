@@ -25,10 +25,17 @@ function finish(fields) {
   });
 }
 
+// A kind whose CLI can exit 0 without an answer parses its own output, and may fail the run.
+function outcome(text, parsed) {
+  if (!parsed) return { status: 'done', reply: text };
+  const reply = stripAnsi(parsed.reply || '').trim().slice(-MAX_REPLY);
+  return parsed.error ? { status: 'failed', reply, error: parsed.error } : { status: 'done', reply };
+}
+
 function main() {
   const run = withState(dir, (state) => state.runs[id]);
   const runDir = path.join(dir, 'runs', id);
-  const { args, replyFile, env: kindEnv } = command(run, path.join(runDir, 'reply.txt'));
+  const { args, replyFile, env: kindEnv, parse } = command(run, path.join(runDir, 'reply.txt'));
   const file = which(run.kind);
   const script = /\.(cmd|bat)$/i.test(file);
   const quote = (a) => (/\s/.test(a) ? `"${a}"` : a);
@@ -82,7 +89,7 @@ function main() {
     settle();
     const fromFile = replyFile && fs.existsSync(replyFile) ? fs.readFileSync(replyFile, 'utf8') : '';
     const reply = stripAnsi(fromFile || out).trim().slice(-MAX_REPLY);
-    if (code === 0) finish({ status: 'done', reply });
+    if (code === 0) finish(outcome(reply, parse && parse(out)));
     else finish({ status: 'failed', reply, error: `Exit ${code}: ${stripAnsi(err || out).trim().slice(-1500)}` });
   });
 }
@@ -99,7 +106,7 @@ function remote() {
   const sha = hosts.pushUp(host, run.localCwd, run.repo, baseRef);
   withState(dir, (state) => { state.runs[id].sent = sha; });
 
-  const { args, env: kindEnv } = command({ ...run, cwd: '@CWD@' }, '@OUT@');
+  const { args, env: kindEnv, parse } = command({ ...run, cwd: '@CWD@' }, '@OUT@');
   const envWords = kindEnv ? ['env', ...Object.entries(kindEnv).map(([k, v]) => `${k}=${v}`)] : [];
   const arg = (a) => (a === '@OUT@' ? '"$RUNDIR/reply.txt"' : a === '@CWD@' ? '"$WT"' : hosts.q(a));
   const child = hosts.spawnScript(host, hosts.runScriptFor(host, {
@@ -141,8 +148,9 @@ function remote() {
   child.on('close', (code) => {
     clearTimeout(timer);
     clearInterval(stopWatch);
-    const reply = stripAnsi(out).trim().slice(-MAX_REPLY);
-    const fields = { reply };
+    const parsed = code === 0 && parse ? outcome('', parse(out)) : null;
+    const fields = { reply: parsed ? parsed.reply : stripAnsi(out).trim().slice(-MAX_REPLY) };
+    if (parsed && parsed.error) fields.error = parsed.error;
     if (code === 0 && run.mode === 'write') {
       try {
         hosts.fetchBack(host, run.localCwd, run.repo, branch, run.branch);
