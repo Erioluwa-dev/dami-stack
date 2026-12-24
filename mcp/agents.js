@@ -113,7 +113,10 @@ const AGY_READ = {
   deny: ['write_file(*)', 'mcp(*)', ...agyCommands('find', 'sed', 'awk', 'rm', 'mv', 'cp', 'touch', 'mkdir', 'tee', 'chmod',
     'node', 'npm', 'npx', 'python3', 'bash', 'sh', 'curl', 'git add', 'git commit', 'git checkout', 'git push')],
 };
-// Edits inside the workspace need no rule; elsewhere they have none, so they are refused.
+// agy doesn't take a git worktree under ~/.dami for its workspace, so without a rule for
+// the run's own folder it refuses every edit there. Other folders get no rule; agy itself
+// still allows /tmp [observed, agy 1.6.3].
+const agyWrite = (cwd) => ({ ...AGY_WRITE, allow: [...AGY_WRITE.allow, `write_file(${cwd})`] });
 const AGY_WRITE = {
   allow: ['read_file(*)', 'read_url(*)', 'mcp(dami/*)', ...agyCommands(...AGY_LOOK, 'find', 'rg', 'sed', 'awk', 'sort', 'uniq', 'tr',
     'diff', 'stat', 'which', 'printf', 'test', 'true', 'cd', 'mkdir', 'touch', 'cp', 'mv', 'timeout', 'git', 'node', 'npm', 'npx',
@@ -144,7 +147,7 @@ function command(run, outFile) {
   }
   if (run.kind === 'vibe') return { args: vibeArgs(run, write), env: VIBE_ENV };
   if (run.kind === 'agy') {
-    const settings = JSON.stringify({ permissions: write ? AGY_WRITE : AGY_READ });
+    const settings = JSON.stringify({ permissions: write ? agyWrite(run.cwd) : AGY_READ });
     return { args: ['--output-format', 'json', '--settings', settings, ...modelArgs(run)], parse: agyReply };
   }
   return { args: ['run', ...(write ? ['--auto'] : []), ...modelArgs(run)] };

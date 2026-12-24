@@ -108,7 +108,7 @@ function remote() {
 
   const { args, env: kindEnv, parse } = command({ ...run, cwd: '@CWD@' }, '@OUT@');
   const envWords = kindEnv ? ['env', ...Object.entries(kindEnv).map(([k, v]) => `${k}=${v}`)] : [];
-  const arg = (a) => (a === '@OUT@' ? '"$RUNDIR/reply.txt"' : a === '@CWD@' ? '"$WT"' : hosts.q(a));
+  const arg = (a) => (a === '@OUT@' ? '"$RUNDIR/reply.txt"' : a === '@CWD@' ? '"$WT"' : a.split('@CWD@').map(hosts.q).join('"$WT"'));
   const child = hosts.spawnScript(host, hosts.runScriptFor(host, {
     repo: run.repo, id: rid, base: baseRef, branch, write: run.mode === 'write',
     agentLine: [...envWords, run.kind, ...args].map(arg).join(' '),

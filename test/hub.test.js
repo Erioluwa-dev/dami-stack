@@ -138,6 +138,9 @@ test('agy runs take the prompt on stdin, and per-run rules hold them to their mo
     const writeRules = JSON.parse(after(command({ kind: 'agy', mode: 'write', cwd: '/w' }).args, '--settings')).permissions;
     assert.ok(writeRules.allow.includes('command(git)') && writeRules.deny.includes('command(git push)'));
     assert.ok(!writeRules.allow.includes('command(*)'));
+    // Its own folder and no other: agy refuses edits in a hub worktree without this.
+    assert.deepStrictEqual(writeRules.allow.filter((r) => r.startsWith('write_file')), ['write_file(/w)']);
+    assert.ok(!readRules.allow.some((r) => r.startsWith('write_file')));
     process.env.DAMI_AGY_MODEL = 'gemini-4-neon';
     assert.strictEqual(after(command({ kind: 'agy', mode: 'read' }).args, '--model'), 'gemini-4-neon');
     assert.strictEqual(after(command({ kind: 'agy', mode: 'read', model: 'claude-sonnet-5-5' }).args, '--model'), 'claude-sonnet-5-5');
