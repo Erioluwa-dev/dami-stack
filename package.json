@@ -25,7 +25,7 @@
     "dami-stack": "bin/damistack.js"
   },
   "scripts": {
-    "test": "node bin/check-stack.js && node --test test/check-stack.test.js test/checkpoint.test.js test/context-cap.test.js test/hub.test.js test/permissions.test.js test/pr-watch.test.js test/safe-ops-guard.test.js test/session-context.test.js test/show-guard.test.js test/statusline.test.js test/stop-check.test.js test/subagent-context.test.js test/wait-guard.test.js"
+    "test": "node bin/check-stack.js && node --test test/check-stack.test.js test/checkpoint.test.js test/context-cap.test.js test/hub.test.js test/permissions.test.js test/pr-watch.test.js test/queue.test.js test/safe-ops-guard.test.js test/session-context.test.js test/show-guard.test.js test/statusline.test.js test/stop-check.test.js test/subagent-context.test.js test/wait-guard.test.js"
   },
   "files": [
     ".claude-plugin",

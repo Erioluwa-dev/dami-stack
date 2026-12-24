@@ -140,6 +140,8 @@ If key-only ssh already works, `damistack host add vps` registers the machine wi
 
 After that, `team_ask` with `host: "vps"` runs the agent there. Your working folder goes up with git, uncommitted edits and new files included, minus what `.gitignore` leaves out. The agent works on its own worktree in `~/dami` on the host. In write mode its commit comes back here as a branch such as `dami/vps-r3`, and your own tree and index are never touched. The remote worktree is removed when the run ends.
 
+Set `DAMI_QUEUE=1` to queue local runs when the machine is busy; `DAMI_QUEUE_MINUTES` sets the queue deadline (default 15). `footprint` is optional: when it is on the PATH it decides when there is room for the next run, and `DAMI_FOOTPRINT=0` ignores it. Without it the built-in memory and load check decides.
+
 Remote Control on the host lets you drive sessions there from claude.ai/code or the Claude app:
 
 ```bash

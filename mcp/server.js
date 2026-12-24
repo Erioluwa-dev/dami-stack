@@ -50,7 +50,7 @@ function runHere(state) {
   if (marked !== undefined) return marked && live(marked) ? marked : null;
   const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
   const here = real(cwd);
-  const found = Object.keys(state.runs).filter((id) => live(id) && !state.runs[id].host && real(state.runs[id].cwd) === here
+  const found = Object.keys(state.runs).filter((id) => live(id) && !state.runs[id].host && state.runs[id].cwd && real(state.runs[id].cwd) === here
     && !(state.agents[`${me.kind}-${id}`] && !state.agents[`${me.kind}-${id}`].left));
   return found.length === 1 ? found[0] : null;
 }

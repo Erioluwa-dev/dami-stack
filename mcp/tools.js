@@ -136,13 +136,7 @@ function inbox({ dir, me }) {
   });
 }
 
-function makeWorktree(cwd, dir, id) {
-  const tree = path.join(dir, 'worktrees', id);
-  const branch = `dami/${id}`;
-  const r = spawnSync('git', ['-C', cwd, 'worktree', 'add', '-b', branch, tree], { encoding: 'utf8', windowsHide: true });
-  if (r.status !== 0) throw new Error(`Could not create a worktree: ${r.stderr.trim()}`);
-  return { tree, branch };
-}
+const { dropWorktree, makeWorktree, queue } = require('./queue');
 
 function askPrompt(me, run, message) {
   return [
@@ -168,7 +162,8 @@ function runView(id, run) {
   const { kind, mode, status, reply, error, branch, cwd, host, commits } = run;
   return {
     id, kind, mode, status, reply, error, branch, folder: cwd, host, commits,
-    seconds: Math.round(((run.ended || Date.now()) - run.started) / 1000),
+    seconds: run.started ? Math.round(((run.ended || Date.now()) - run.started) / 1000) : 0,
+    ...(status === 'running' && run.phase === 'queued' ? { phase: run.phase, position: run.position || 1, reason: run.reason || 'waiting for capacity', queued_seconds: Math.round((Date.now() - run.submitted) / 1000) } : {}),
   };
 }
 
@@ -209,8 +204,16 @@ function admit(active, probe = { freeMb: os.freemem() / 1048576, load: os.loadav
 }
 
 function ask({ dir, me, cwd }, args) {
+  const queued = process.env.DAMI_QUEUE === '1' && !args.host;
   const mode = args.mode || 'read';
   if (!KINDS.includes(args.to)) throw new Error(`to must be one of ${KINDS.join(', ')}.`);
+  if (queued && !['read', 'write'].includes(mode)) throw new Error('mode must be read or write.');
+  if (queued && args.wait_seconds !== undefined && (!Number.isFinite(args.wait_seconds) || args.wait_seconds < 0)) throw new Error('wait_seconds must be a non-negative number.');
+  if (queued && args.timeout_minutes !== undefined && (!Number.isFinite(args.timeout_minutes) || args.timeout_minutes < 1 || args.timeout_minutes > 60)) throw new Error('timeout_minutes must be between 1 and 60.');
+  if (queued && (typeof args.message !== 'string' || !args.message.trim())) throw new Error('message must be a non-empty string.');
+  if (queued) for (const key of ['model', 'effort']) {
+    if (args[key] !== undefined && !/^[\w.:/[\]-]{1,80}$/.test(String(args[key]))) throw new Error(`${key} holds characters a model name doesn't.`);
+  }
   if (args.to === 'opencode' && args.effort) throw new Error('opencode takes no effort flag. Leave effort out, or pick it through the model.');
   const host = args.host ? hosts.getHost(args.host) : null;
   if (host && host.kinds && !host.kinds.includes(args.to)) {
@@ -218,24 +221,36 @@ function ask({ dir, me, cwd }, args) {
   }
   if (!host && !which(args.to)) throw new Error(`${args.to} is not installed here.`);
 
-  const id = withState(dir, (state) => {
+  const timeoutMinutes = Math.min(args.timeout_minutes || 15, 60);
+  const tuning = { ...(args.model ? { model: String(args.model) } : {}), ...(args.effort ? { effort: String(args.effort) } : {}) };
+  const submitted = Date.now();
+  const entry = withState(dir, (state) => {
     const runs = Object.values(state.runs);
+    if (queued) {
+      if (queue(state).length >= 8) throw new Error('8 runs are already queued. Wait for one with team_run.');
+      if (runs.filter((r) => submitted - Number(r.submitted || r.started || 0) < RUN_WINDOW_MS && submitted >= Number(r.submitted || r.started || 0)).length >= MAX_RUNS_PER_WINDOW) throw new Error(`Paused: ${MAX_RUNS_PER_WINDOW} runs in 10 minutes. This brake stops agents starting each other in a loop. Tell the user.`);
+      if (process.env.DAMI_HOST_CHECK !== '0' && freeDiskGb() < (process.env.DAMI_MIN_DISK_GB && Number(process.env.DAMI_MIN_DISK_GB) >= 0 ? Number(process.env.DAMI_MIN_DISK_GB) : MIN_FREE_DISK_GB)) throw new Error(`Host disk low. Remove finished worktrees and target dirs, then retry.`);
+      const id = nextId(state, 'r');
+      const position = queue(state).length + 1;
+      const run = { kind: args.to, mode, from: me.name, cwd: args.isolate ? null : cwd, originalCwd: cwd, isolate: !!args.isolate, status: 'running', phase: 'queued', position, reason: 'waiting for capacity', submitted, deadline: submitted + (Number(process.env.DAMI_QUEUE_MINUTES) > 0 ? Number(process.env.DAMI_QUEUE_MINUTES) : 15) * 60000, timeoutMinutes, ...tuning };
+      state.runs[id] = run;
+      return { id, run };
+    }
     const active = runs.filter((r) => r.status === 'running').length;
     if (host) admit(active, { freeMb: Infinity, load: 0, cpus: 1 });
     else admit(active);
-    if (runs.filter((r) => Date.now() - r.started < RUN_WINDOW_MS).length >= MAX_RUNS_PER_WINDOW) {
+    if (runs.filter((r) => { const at = Number(r.submitted || r.started || 0); return Date.now() >= at && Date.now() - at < RUN_WINDOW_MS; }).length >= MAX_RUNS_PER_WINDOW) {
       throw new Error(`Paused: ${MAX_RUNS_PER_WINDOW} runs in 10 minutes. This brake stops agents starting each other in a loop. Tell the user.`);
     }
-    return nextId(state, 'r');
+    return { id: nextId(state, 'r') };
   });
-
-  for (const key of ['model', 'effort']) {
+  if (!queued) for (const key of ['model', 'effort']) {
     if (args[key] !== undefined && !/^[\w.:/[\]-]{1,80}$/.test(String(args[key]))) throw new Error(`${key} holds characters a model name doesn't.`);
   }
-  const tuning = { ...(args.model ? { model: String(args.model) } : {}), ...(args.effort ? { effort: String(args.effort) } : {}) };
+  const { id } = entry;
 
   let run;
-  const timeoutMinutes = Math.min(args.timeout_minutes || 15, 60);
+  let worktree = null;
   if (host) {
     const repo = hosts.repoName(cwd, teamId(cwd));
     const remoteId = `${id}-${Date.now().toString(36)}`;
@@ -245,21 +260,48 @@ function ask({ dir, me, cwd }, args) {
       branch: mode === 'write' ? `dami/${host.name}-${id}` : null,
       status: 'running', started: Date.now(), timeoutMinutes, ...tuning,
     };
+  } else if (queued) {
+    run = entry.run;
   } else {
-    const worktree = args.isolate ? makeWorktree(cwd, dir, id) : null;
+    worktree = args.isolate ? makeWorktree(cwd, dir, id) : null;
     run = {
       kind: args.to, mode, from: me.name, cwd: worktree ? worktree.tree : cwd, branch: worktree && worktree.branch,
       status: 'running', started: Date.now(), timeoutMinutes, ...tuning,
     };
   }
-  const runDir = path.join(dir, 'runs', id);
-  fs.mkdirSync(runDir, { recursive: true });
-  fs.writeFileSync(path.join(runDir, 'prompt.md'), askPrompt(me, run, args.message));
-  withState(dir, (state) => { state.runs[id] = run; });
+  const fail = (error) => withState(dir, (state) => {
+    if (state.runs[id]?.status !== 'running') return;
+    Object.assign(state.runs[id], { status: 'failed', error: error.message, ended: Date.now(), phase: undefined });
+    state.messages.push({
+      id: nextId(state, 'm'), from: 'hub', to: me.name, at: Date.now(), readBy: [],
+      text: `${args.to} run ${id} failed:\n${error.message}`,
+    });
+  });
+  const launch = () => {
+    const runDir = path.join(dir, 'runs', id);
+    fs.mkdirSync(runDir, { recursive: true });
+    if (queued && args.isolate) run.cwd = path.join(dir, 'worktrees', id);
+    fs.writeFileSync(path.join(runDir, 'prompt.md'), askPrompt(me, run, args.message));
+    if (!queued) withState(dir, (state) => { state.runs[id] = run; });
 
-  spawn(process.execPath, [path.join(__dirname, 'worker.js'), dir, id], {
-    detached: true, stdio: 'ignore', windowsHide: true,
-  }).unref();
+    const worker = spawn(process.execPath, [path.join(__dirname, 'worker.js'), dir, id], {
+      detached: true, stdio: 'ignore', windowsHide: true,
+    });
+    // The system can refuse it after spawn returned, for want of memory or pids.
+    worker.on('error', (error) => {
+      fail(error);
+      if (worktree) dropWorktree(cwd, worktree);
+    });
+    worker.unref();
+  };
+  if (!queued) launch();
+  else {
+    try { launch(); } catch (error) {
+      // It is in the queue already, and nothing will ever run it.
+      fail(error);
+      throw error;
+    }
+  }
 
   return runView(id, args.wait_seconds ? waitFor(dir, id, args.wait_seconds) : run);
 }
@@ -276,6 +318,7 @@ function teamRun({ dir }, { id, stop, wait_seconds: waitSeconds }) {
     const run = state.runs[id];
     if (!run) throw new Error(`No run ${id}.`);
     if (stop && run.status === 'running') Object.assign(run, { status: 'stopped', ended: Date.now() });
+    if (run.status === 'running' && run.phase === 'queued') run.position = queue(state).indexOf(id) + 1;
     return runView(id, run);
   });
 }

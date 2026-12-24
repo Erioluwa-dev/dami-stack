@@ -15,6 +15,8 @@ const CLAIM_MAX_AGE = 2 * 3600000;
 // keep a ghost alive. EPERM means the process exists under another user: alive.
 function runAlive(run, now = Date.now()) {
   if (!run || run.status !== 'running') return false;
+  // Before it executes a run has no start time; its queue deadline ends it, plus time to make a worktree.
+  if (run.phase === 'queued' || run.phase === 'starting') return now < Number(run.deadline) + 5 * 60000;
   const minutes = Math.min(Number(run.timeoutMinutes) || 15, 60);
   if (!(now - Number(run.started) < (minutes + 5) * 60000)) return false;
   if (!run.pid) return true; // Started a moment ago, before the worker wrote its pid.
@@ -33,7 +35,7 @@ function teamCounts(dir) {
     const state = JSON.parse(fs.readFileSync(path.join(hubPath(id), 'state.json'), 'utf8'));
     const runs = Object.values(state.runs || {}).filter((r) => runAlive(r));
     const tasks = state.tasks || [];
-    const oldest = runs.length ? Math.min(...runs.map((r) => r.started)) : null;
+    const oldest = runs.length ? Math.min(...runs.map((r) => r.started || r.submitted)) : null;
     const counts = { running: runs.length, landed: tasks.filter((t) => t.status === 'done').length, blocked: tasks.filter((t) => t.status === 'blocked').length, oldest };
     if (counts.running || counts.landed || counts.blocked) return counts;
   } catch { /* no hub state */ }

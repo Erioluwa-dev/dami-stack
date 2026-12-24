@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 
 const LOCK_STALE_MS = 10000;
-const LOCK_WAIT_MS = 8000;
+const LOCK_WAIT_MS = 15000;
 const MAX_MESSAGES = 500;
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -31,8 +31,8 @@ function hubDir(cwd) {
   return dir;
 }
 
-function acquire(lock) {
-  const deadline = Date.now() + LOCK_WAIT_MS;
+function acquire(lock, waitMs) {
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       fs.mkdirSync(lock);
@@ -72,10 +72,10 @@ function read(file) {
 }
 
 // Runs fn with exclusive access to the state and saves what it leaves behind.
-function withState(dir, fn) {
+function withState(dir, fn, waitMs = LOCK_WAIT_MS) {
   const lock = path.join(dir, '.lock');
   const file = path.join(dir, 'state.json');
-  acquire(lock);
+  acquire(lock, waitMs);
   try {
     const state = read(file);
     const result = fn(state);
