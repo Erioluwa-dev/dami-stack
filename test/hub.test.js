@@ -149,6 +149,15 @@ test('agy runs take the prompt on stdin, and per-run rules hold them to their mo
   }
 });
 
+test('agy runs force file token storage on headless Linux without overriding desktop or explicit env', () => {
+  const { agyEnv } = require('../mcp/agents');
+  assert.deepStrictEqual(agyEnv({}, 'linux'), { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' });
+  assert.strictEqual(agyEnv({ DISPLAY: ':0' }, 'linux'), undefined);
+  assert.strictEqual(agyEnv({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux'), undefined);
+  assert.strictEqual(agyEnv({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0' }, 'linux'), undefined);
+  assert.strictEqual(agyEnv({}, 'darwin'), undefined);
+});
+
 test('an agy run that a denied tool ended with exit 0 is failed, not done', async () => {
   const cli = (name, result) => {
     const js = path.join(tmp, `${name}.js`);

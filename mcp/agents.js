@@ -134,6 +134,14 @@ function agyReply(out) {
   return { reply, error: denied ? `agy stopped with no reply: it tried a tool with no allow rule (${denied}). Rules: AGY_READ and AGY_WRITE in mcp/agents.js.` : 'agy gave an empty reply.' };
 }
 
+// Headless Linux sessions (such as systemd / Remote Control) lack both SSH_CONNECTION
+// and a desktop keyring (org.freedesktop.secrets), so agy fails to load the OAuth token
+// saved over SSH unless file-based token storage is enabled [observed].
+function agyEnv(env = process.env, platform = process.platform) {
+  if (platform !== 'linux' || env.DISPLAY || env.WAYLAND_DISPLAY || env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== undefined) return undefined;
+  return { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
+}
+
 function command(run, outFile) {
   const write = run.mode === 'write';
   if (run.kind === 'claude') {
@@ -148,7 +156,8 @@ function command(run, outFile) {
   if (run.kind === 'vibe') return { args: vibeArgs(run, write), env: VIBE_ENV };
   if (run.kind === 'agy') {
     const settings = JSON.stringify({ permissions: write ? agyWrite(run.cwd) : AGY_READ });
-    return { args: ['--output-format', 'json', '--settings', settings, ...modelArgs(run)], parse: agyReply };
+    const env = agyEnv();
+    return { args: ['--output-format', 'json', '--settings', settings, ...modelArgs(run)], ...(env ? { env } : {}), parse: agyReply };
   }
   return { args: ['run', ...(write ? ['--auto'] : []), ...modelArgs(run)] };
 }
@@ -164,4 +173,4 @@ const sharedCaches = () => ({
 });
 const threadLimits = (env) => ({ ...THREAD_LIMITS, ...sharedCaches(), ...env });
 
-module.exports = { AGY_MODEL, KINDS, VIBE_MODEL, command, threadLimits, which };
+module.exports = { AGY_MODEL, KINDS, VIBE_MODEL, agyEnv, command, threadLimits, which };
